@@ -1,4 +1,7 @@
-<?php namespace professionalweb\IntegrationHub\IntegrationHub\Traits;
+<?php
+
+declare(strict_types=1);
+namespace professionalweb\IntegrationHub\IntegrationHub\Traits;
 
 use professionalweb\IntegrationHub\IntegrationHubCommon\Interfaces\EventData;
 
@@ -10,16 +13,11 @@ trait HandleEvents
 {
     /**
      * Callbacks
-     *
-     * @var array
      */
     private static array $listeners = [];
 
     /**
      * Add callback
-     *
-     * @param string   $event
-     * @param callable $callBack
      */
     public static function on(string $event, callable $callBack): void
     {
@@ -28,9 +26,6 @@ trait HandleEvents
 
     /**
      * Fire event
-     *
-     * @param string    $event
-     * @param EventData $eventObject
      */
     public function fire(string $event, EventData $eventObject): void
     {

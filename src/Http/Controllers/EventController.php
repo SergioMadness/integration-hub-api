@@ -1,19 +1,23 @@
-<?php namespace professionalweb\IntegrationHub\IntegrationHub\Http\Controllers;
+<?php
+
+declare(strict_types=1);
+
+namespace professionalweb\IntegrationHub\IntegrationHub\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Illuminate\Validation\Validator;
+use Illuminate\Routing\Controller;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Bus\DispatchesJobs;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use professionalweb\IntegrationHub\IntegrationHubCommon\Jobs\NewRequest;
-use professionalweb\IntegrationHub\IntegrationHubDB\Models\Request as RequestModel;
 use professionalweb\IntegrationHub\IntegrationHubCommon\Traits\UseRequestRepository;
+use professionalweb\IntegrationHub\IntegrationHubDB\Models\Request as RequestModel;
+use professionalweb\IntegrationHub\IntegrationHubDB\Models\Flow;
 use professionalweb\IntegrationHub\IntegrationHubCommon\Interfaces\Repositories\RequestRepository;
 
 /**
  * Controller to work with events/requests
- * @package professionalweb\IntegrationHub\IntegrationHub\Http\Controllers
  */
 class EventController extends Controller
 {
@@ -26,69 +30,62 @@ class EventController extends Controller
 
     /**
      * Get event list
-     *
-     * @param Request $request
-     *
-     * @return Response
      */
     public function index(Request $request): Response
     {
-        $cnt = $this->getRequestRepository()->count();
-        $limit = $this->getLimit($request);
-        $offset = max($request->get('offset', 0), 0);
+        $query = $this->ownedRequests($request);
+        $limit = max(1, min(100, $request->integer('limit', 50)));
+        $offset = max($request->integer('offset'), 0);
+        $total = $query->count();
+        $items = $query->orderBy('id')->skip($offset)->take($limit)->get()
+            ->map(fn (RequestModel $model) => $model->attributesToArray());
 
-        $data = $this->getRequestRepository()->get([], [], $limit, $offset);
-
-        return $this->listResponse($data, $cnt, $limit, $offset);
+        return response()->json(['data' => $items, 'total' => $total, 'limit' => $limit, 'offset' => $offset]);
     }
 
     /**
      * Get model
-     *
-     * @param string $id
-     *
-     * @return Response
      */
-    public function view(string $id): Response
+    public function view(Request $request, string $id): Response
     {
-        return $this->response(
-            $this->getModel($id)
-        );
+        return response()->json($this->ownedRequests($request)->findOrFail($id)->attributesToArray());
     }
 
     /**
      * Store event
-     *
-     * @param Request $request
-     *
-     * @return Response
      */
     public function store(Request $request): Response
     {
         $data = $request->all();
-        $validator = $this->getValidator($data);
-        if ($validator->fails()) {
-            throw new BadRequestHttpException($validator->errors()->first());
+        $client = $request->attributes->get('application');
+        if (!$client && $request->route('id')) {
+            $previous = $this->ownedRequests($request)->findOrFail($request->route('id'));
+            $client = DB::table('api_clients')->where('id', $previous->application_id)->first(['id', 'owner_id']);
         }
+        abort_unless($client, 401);
 
         /** @var RequestModel $model */
         $model = $this->getRequestRepository()->create([
-            'application_id' => $request->attributes->get('application')->id,
+            'application_id' => $client->id,
             'body'           => [
                 'original' => $data,
             ],
         ]);
+        if ($request->attributes->get('ihub.requires-owned-flow') || config('deployment.enabled')) {
+            $flow = Flow::query()->where('owner_id', $client->owner_id)
+                ->where('is_default', true)->where('is_active', true)->first();
+            abort_unless($flow, 422, 'The API client owner has no active default workflow.');
+            $model->setCurrentStep($flow->id, '');
+        }
         $this->getRequestRepository()->save($model);
 
         $this->sendEvent($model);
 
-        return $this->response($model);
+        return response()->json($model->attributesToArray());
     }
 
     /**
      * Send request
-     *
-     * @param RequestModel $model
      */
     protected function sendEvent(RequestModel $model): void
     {
@@ -101,50 +98,23 @@ class EventController extends Controller
 
     /**
      * Delete event
-     *
-     * @param string $id
-     *
-     * @return Response
      */
-    public function destroy(string $id): Response
+    public function destroy(Request $request, string $id): Response
     {
-        $this->getRequestRepository()->remove(
-            $this->getRequestRepository()->model($id)
-        );
+        $this->getRequestRepository()->remove($this->ownedRequests($request)->findOrFail($id));
 
-        return $this->response('', [], self::STATUS_NO_CONTENT);
-    }
-
-    /**
-     * Create validator
-     *
-     * @param array $data
-     *
-     * @return Validator
-     */
-    protected function getValidator(array $data): Validator
-    {
-        $validator = \Validator::make($data, [
-//            'data' => 'required|array',
-        ]);
-
-        return $validator;
+        return response()->noContent();
     }
 
     /**
      * Get model by id
-     *
-     * @param string $id
-     *
-     * @return RequestModel
      */
-    protected function getModel(string $id): RequestModel
+    protected function ownedRequests(Request $request): Builder
     {
-        $model = $this->getRequestRepository()->model($id);
-        if ($model === null) {
-            throw new NotFoundHttpException(trans('errors.not-found'));
-        }
+        $owner = $request->user()?->uuid ?? $request->user()?->getAuthIdentifier();
+        abort_unless($owner, 401);
 
-        return $model;
+        return RequestModel::query()->whereIn('application_id',
+            DB::table('api_clients')->select('id')->where('owner_id', $owner));
     }
 }

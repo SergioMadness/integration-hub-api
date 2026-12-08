@@ -12,9 +12,9 @@
   "minimum-stability": "dev",
   "prefer-stable": true,
   "require": {
-    "php": ">=7.4",
-    "laravel/framework": "5.8.*",
-    "ramsey/uuid": "^3.5",
+    "php": ">=8.4",
+    "laravel/framework": "^13.0",
+    "ramsey/uuid": "^4.0",
     "professionalweb/integration-hub-common": "dev-develop",
     "professionalweb/integration-hub-db": "dev-develop"
   },

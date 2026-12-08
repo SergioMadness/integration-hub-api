@@ -1,26 +1,25 @@
-<?php namespace professionalweb\IntegrationHub\IntegrationHub\Http\Middleware;
+<?php
 
+declare(strict_types=1);
+
+namespace professionalweb\IntegrationHub\IntegrationHub\Http\Middleware;
+
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Symfony\Component\HttpFoundation\Response;
 
 class CorsMiddleware
 {
-    /**
-     * @param Request  $request
-     * @param \Closure $next
-     *
-     * @return mixed
-     */
-    public function handle($request, \Closure $next)
+    public function handle(Request $request, Closure $next): Response
     {
         if ($request->isMethod('OPTIONS')) {
-            app(Router::class)->options($request->path(), function () {
+            app(Router::class)->options($request->path(), static function (): Response {
                 return response('', 200);
             });
         }
 
-        /** @var Response|\Illuminate\Http\Response $response */
+        /** @var Response $response */
         $response = $next($request);
 
         $response->headers->add([
